@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.sumoward.bridge-tools",
+  "name": "Bridge Tools",
+  "version": "0.1.0",
+  "author": "Brian Ward",
+  "license": "MIT",
+  "description": "Duplicate bridge scorer, traveller and convention card for Omarchy. Offline, no accounts.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "BarWidget.qml"},
+  "barWidget": {"displayName": "Bridge Tools", "description": "Bridge scorer, traveller and convention card.", "category": "Games", "aliases": ["bridge","scorer","traveller","convention"], "allowMultiple": false, "defaultSection": "left"}
+}

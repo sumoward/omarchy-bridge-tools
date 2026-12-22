@@ -1,0 +1,14 @@
+[build-system]
+requires=["setuptools>=61"]
+build-backend="setuptools.build_meta"
+[project]
+name="omarchy-bridge-tools"
+version="0.1.0"
+description="Duplicate bridge scorer, traveller and convention card for Omarchy"
+license={text="MIT"}
+authors=[{name="Brian Ward"}]
+requires-python=">=3.9"
+[project.scripts]
+omarchy-bridge-tools="omarchy_bridge_tools.app:main"
+[tool.setuptools.packages.find]
+where=["src"]
