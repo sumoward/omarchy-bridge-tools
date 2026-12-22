@@ -1,21 +1,66 @@
 # Omarchy Bridge Tools ♠
-Duplicate bridge **scorer + traveller + convention card** in one offline Omarchy plugin. No bidding trainer, no accounts, no network beyond localhost.
-![Bridge Tools](assets/screenshot.png)
-## Features
-- Scorer: level/suit/declarer/double/redouble/vulnerability/tricks, NS/EW score, IMPs vs par/datum.
-- Traveller: boards, NS/EW pairs, contract, lead, matchpoints, %, running totals, CSV/JSON export, persistent local data.
-- Convention card: editable (default Acol), save/print/export text.
-## Run
-`omarchy-bridge-tools` — opens http://127.0.0.1:8795/ . Data: `~/.local/share/omarchy-bridge-tools/data.json`.
-## Tests
-`python3 -m unittest discover -s tests -v`
-MIT © 2026 Brian Ward
 
-## Install and remove
+[![CI](https://github.com/sumoward/omarchy-bridge-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/sumoward/omarchy-bridge-tools/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Offline **Duplicate & Rubber Bridge scorer, club traveller with ranked
+standings & Butler IMPs, hand evaluator, and printable convention card** in one
+zero-dependency [Omarchy](https://omarchy.org/) plugin. Python 3 standard
+library only — no accounts, no tracking, no network beyond `127.0.0.1`.
+
+![Bridge Tools](assets/screenshot.png)
+
+## Features
+
+- **Duplicate Scorer** — Passed Out + Levels 1–7, coloured suit buttons (`♣ ♦ ♥ ♠ NT`),
+  Declarer, Undoubled/X/XX, quick result pills synced with tricks (0–13),
+  **automatic 16-board Dealer & Vulnerability**, itemized score breakdown, and
+  IMPs vs Par/Datum.
+- **Club Traveller & Standings** — per-board results with Dealer/Vul, Butler
+  datum & IMPs, Matchpoints & %, per-row delete, **ranked Pair Standings by
+  Matchpoint %**, RFC-4180 CSV export, JSON backup/import, and print layout.
+- **Traditional Rubber Bridge Pad** — classic We/They above-the-line &
+  below-the-line pad with Honours (100/150), automatic Game/Vulnerability
+  tracking, and 2-0 (`+700`) / 2-1 (`+500`) rubber bonuses.
+- **Hand Evaluator & Cheat Sheet** — HCP, distribution & shortage points,
+  Losing Trick Count (LTC), Acol / SAYC opening suggestion, and an instant
+  Duplicate scoring reference table.
+- **Partnership Convention Card** — one-click presets (**Acol Weak NT**,
+  **SAYC Strong NT**, **2/1 Game Forcing**, **Precision Club**), editable
+  agreements, print-ready 2-column layout, and text export.
+- **Quick CLI helpers** — score any contract or look up board vulnerability
+  directly in the terminal.
+
+## Install and remove (Omarchy)
 
 ```sh
 omarchy plugin add https://github.com/sumoward/omarchy-bridge-tools.git --enable
 omarchy plugin remove io.github.sumoward.bridge-tools
 ```
 
-Dependencies: Python 3 standard library only. Serves http://127.0.0.1:8795/ locally; data is stored in `~/.local/share/omarchy-bridge-tools/data.json`. No network beyond localhost, no accounts.
+Clicking **♠ Bridge** in the bar launches `scripts/launch.sh` (works even
+without `pip install`). If the local server is already running on port `8795`,
+clicking the icon again cleanly opens the existing page instead of colliding.
+
+## Run & CLI usage
+
+```sh
+./scripts/launch.sh                                    # launch app at http://127.0.0.1:8795/
+PYTHONPATH=src python3 -m omarchy_bridge_tools --board 7
+PYTHONPATH=src python3 -m omarchy_bridge_tools --score 4S --vul --result 1
+PYTHONPATH=src python3 -m omarchy_bridge_tools --selftest
+```
+
+Data is saved atomically (UTF-8) to `~/.local/share/omarchy-bridge-tools/data.json`.
+
+## Development & Tests
+
+```sh
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+See the [wiki](wiki/Home.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+MIT © 2026 Brian Ward. See [LICENSE](LICENSE).
