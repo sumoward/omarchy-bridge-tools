@@ -2,11 +2,18 @@
   "schemaVersion": 1,
   "id": "io.github.sumoward.bridge-tools",
   "name": "Bridge Tools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Brian Ward",
   "license": "MIT",
-  "description": "Duplicate bridge scorer, traveller and convention card for Omarchy. Offline, no accounts.",
+  "description": "Duplicate & Rubber Bridge scorer, club traveller with ranked standings & Butler IMPs, hand evaluator, and convention card with presets for Omarchy. Offline, no accounts.",
   "kinds": ["bar-widget"],
   "entryPoints": {"barWidget": "BarWidget.qml"},
-  "barWidget": {"displayName": "Bridge Tools", "description": "Bridge scorer, traveller and convention card.", "category": "Games", "aliases": ["bridge","scorer","traveller","convention"], "allowMultiple": false, "defaultSection": "left"}
+  "barWidget": {
+    "displayName": "Bridge Tools",
+    "description": "Duplicate & Rubber Bridge scorer, traveller, hand evaluator, and convention card.",
+    "category": "Games",
+    "aliases": ["bridge", "scorer", "traveller", "rubber", "convention"],
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
 }
