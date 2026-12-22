@@ -10,3 +10,12 @@ Duplicate bridge **scorer + traveller + convention card** in one offline Omarchy
 ## Tests
 `python3 -m unittest discover -s tests -v`
 MIT © 2026 Brian Ward
+
+## Install and remove
+
+```sh
+omarchy plugin add https://github.com/sumoward/omarchy-bridge-tools.git --enable
+omarchy plugin remove io.github.sumoward.bridge-tools
+```
+
+Dependencies: Python 3 standard library only. Serves http://127.0.0.1:8795/ locally; data is stored in `~/.local/share/omarchy-bridge-tools/data.json`. No network beyond localhost, no accounts.
