@@ -284,7 +284,7 @@ console.log(JSON.stringify([retained, reset, afterNT, state.rubber.history.map((
         self.assertEqual(result, [["100", "we"], ["0", ""], "0", [[100, 0], [0, 150]]])
 
     def test_traveller_allows_multiple_tables_without_pair_ids(self):
-        boards, writes, message, legacy = self.browser("""
+        boards, writes, message, blanks = self.browser("""
 state.boards = [{ board: 1, nsPair: "NS", ewPair: "EW", ns: 140 }];
 const requests = [];
 globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
@@ -299,13 +299,44 @@ await add();
 $("s-ns").value = "4";
 $("s-ew").value = "";
 await add();
-const legacy = repeatedPairs([{ nsPair: "?", ewPair: "EW" }, { nsPair: "?", ewPair: "EW" }]);
-console.log(JSON.stringify([state.boards.map((b) => [b.nsPair, b.ewPair]), requests.length, $("toast").textContent, legacy]));
+const blanks = repeatedPairs([{ nsPair: "", ewPair: " " }, { nsPair: "", ewPair: "" }]);
+console.log(JSON.stringify([state.boards.map((b) => [b.nsPair, b.ewPair]), requests.length, $("toast").textContent, blanks]));
 """)
         self.assertEqual(boards, [["NS", "EW"], ["", "4"], ["", "5"]])
         self.assertEqual(writes, 2)
         self.assertIn("Each pair can appear only once", message)
-        self.assertEqual(legacy, [])
+        self.assertEqual(blanks, [])
+
+    def test_literal_direction_pair_ids_rank_and_block_duplicates(self):
+        pairs, displayed, ranked, requests, errors = self.browser("""
+const requests = [];
+globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
+const add = $("add-trav-btn").events.click;
+$("s-board").value = "1";
+$("s-tricks").value = "10";
+await add();
+await add();
+$("s-ns").value = " NS ";
+$("s-ew").value = "EW";
+await add();
+const table = $("boards-box").children.at(-1);
+const displayed = table.children.slice(1).map((row) => row.children.slice(0, 2).map((cell) => cell.textContent));
+const ranked = $("standings-box").children.at(-1).children.slice(1).map((row) => row.children[1].textContent);
+const errors = [];
+for (const [ns, ew] of [["3", "NS"], ["EW", "4"]]) {
+  $("s-ns").value = ns;
+  $("s-ew").value = ew;
+  await add();
+  errors.push($("toast").textContent);
+}
+console.log(JSON.stringify([state.boards.map((row) => [row.nsPair, row.ewPair]), displayed, ranked, requests.length, errors]));
+""")
+        self.assertEqual(pairs, [["", ""], ["", ""], ["NS", "EW"]])
+        self.assertEqual(displayed, [["NS", "EW"], ["NS", "EW"], ["NS", "EW"]])
+        self.assertCountEqual(ranked, ["NS", "EW"])
+        self.assertEqual(requests, 3)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all("Each pair can appear only once" in message for message in errors))
 
     def test_pair_duplicates_and_preset_preserves_printable_partnership(self):
         pairs, original, card, print_field = self.browser(r"""

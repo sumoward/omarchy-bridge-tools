@@ -759,8 +759,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   }
 
   function travellerPairId(pair) {
-    const id = pair?.trim();
-    return !id || ["NS", "EW", "?"].includes(id) ? "" : id;
+    return pair?.trim() ?? "";
   }
 
   function repeatedPairs(rows) {
@@ -845,8 +844,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
         }
 
         const tr = document.createElement("tr");
-        tr.appendChild(cell("td", String(row.nsPair || "")));
-        tr.appendChild(cell("td", String(row.ewPair || "")));
+        tr.appendChild(cell("td", nsPair || "NS"));
+        tr.appendChild(cell("td", ewPair || "EW"));
         const res = typeof row.result === "number" ? row.result : (Number(row.tricks) - (6 + Number(row.level)));
         const cTd = cell("td", formatContract(Number(row.level), row.suit, Number(row.dbl) || 0, res),
           row.suit === "H" || row.suit === "D" ? "red" : "black");
