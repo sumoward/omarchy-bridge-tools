@@ -861,6 +861,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
           const idx = state.boards.indexOf(row);
           if (idx < 0) return;
           state.boards.splice(idx, 1);
+          delete state.traveller;
           renderTraveller();
           await saveData("Deleted board entry");
         });
@@ -1244,6 +1245,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     if (!Object.hasOwn(data, "boards") && Object.hasOwn(data, "traveller")) {
       merged.boards = Object.entries(data.traveller).flatMap(([board, rows]) => rows.map((row) => ({ ...row, board: Number(board) })));
     }
+    delete merged.traveller;
     if (Object.hasOwn(data, "rubber")) merged.rubber = { ...newRubber(), ...data.rubber };
     merged.convention = { ...current.convention, ...(data.convention ?? data.conventions) };
     return merged;
@@ -1273,6 +1275,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     delete $("clear-trav-btn").dataset.armed;
     $("clear-trav-btn").textContent = "Clear Traveller";
     state.boards = [];
+    delete state.traveller;
     renderTraveller();
     await saveData("Traveller cleared");
   });

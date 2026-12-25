@@ -161,6 +161,33 @@ console.log(JSON.stringify([untouched, errors, state, requests]));
         self.assertEqual(current["future"], "kept")
         self.assertEqual(requests, [current])
 
+    def test_grouped_traveller_import_does_not_keep_deleted_results_in_backups(self):
+        snapshots, exports, canonicalized = self.browser("""
+const snapshots = [];
+const exports = [];
+globalThis.fetch = async (_, request) => { snapshots.push(JSON.parse(request.body)); return { ok: true }; };
+globalThis.URL.createObjectURL = (blob) => { exports.push(blob); return "blob:demo"; };
+const oldElement = document.createElement;
+document.createElement = (tag) => ({ ...oldElement(tag), click() {} });
+state = prepareImport(state, JSON.stringify({ traveller: { "1": [{ ns: 140 }, { ns: 100 }] } }));
+const canonicalized = !Object.hasOwn(state, "traveller");
+state.traveller = { "1": [...state.boards] };
+renderTraveller();
+const table = $("boards-box").children.find((node) => node.children.length === 3);
+const firstRow = table.children[1];
+await firstRow.children.at(-1).children[0].events.click();
+$("exp-json-btn").events.click();
+state.traveller = { "1": [...state.boards] };
+await $("clear-trav-btn").events.click();
+await $("clear-trav-btn").events.click();
+$("exp-json-btn").events.click();
+console.log(JSON.stringify([snapshots, await Promise.all(exports.map(async (blob) => JSON.parse(await blob.text()))), canonicalized]));
+""")
+        self.assertTrue(canonicalized)
+        for versions in (snapshots, exports):
+            self.assertEqual([data["boards"] for data in versions], [[{"board": 1, "ns": 100}], []])
+            self.assertTrue(all("traveller" not in data for data in versions))
+
     def test_save_queue_uses_ordered_snapshots_and_recovers_after_error(self):
         result = self.browser("""
 state = { boards: [] };
