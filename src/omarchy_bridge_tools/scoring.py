@@ -223,32 +223,43 @@ def rubber_score(
     tricks: int | None = None,
     result: int | None = None,
     honours: int = 0,
+    *,
+    honours_side: str = "declarer",
 ) -> dict[str, int]:
     """Return traditional Rubber Bridge below-the-line & above-the-line scores.
 
-    ``honours`` may be 0, 100 (4 trump honours in one hand or 4 Aces in NT),
-    or 150 (all 5 trump honours in one hand).
+    ``honours`` may be 0, 100 (4 trump honours in one hand), or 150
+    (all 5 trump honours in one hand, or all 4 aces in one hand at NT).
+    Credit either ``"declarer"`` or ``"defenders"`` via ``honours_side``.
     Returns ``{"below": int, "above": int, "opponent_above": int, "result": int}``.
     """
     if honours not in (0, 100, 150):
         raise ValueError("honours must be 0, 100, or 150")
+    if honours_side not in ("declarer", "defenders"):
+        raise ValueError("honours_side must be declarer or defenders")
     if level == 0:
+        if honours:
+            raise ValueError("honours cannot be scored on a passed-out deal")
         return {"below": 0, "above": 0, "opponent_above": 0, "result": 0}
     norm_suit = _normalize_suit(suit)
+    if norm_suit == "NT" and honours == 100:
+        raise ValueError("four aces in one hand at notrump score 150 honours")
     if not (1 <= level <= 7):
         raise ValueError("level must be 1-7")
     if doubled not in (0, 1, 2):
         raise ValueError("doubled must be 0, 1, or 2")
     res = _resolve_result(level, tricks, result)
+    declaring_honours = honours if honours_side == "declarer" else 0
+    defending_honours = honours if honours_side == "defenders" else 0
 
     if res < 0:
         # Rubber Bridge penalties match standard undertrick schedule.
         pen = -duplicate_score(level, norm_suit, doubled, vulnerable, result=res)
-        return {"below": 0, "above": honours, "opponent_above": pen, "result": res}
+        return {"below": 0, "above": declaring_honours, "opponent_above": pen + defending_honours, "result": res}
 
     base = (40 + 30 * (level - 1)) if norm_suit == "NT" else (int(SUITS[norm_suit]) * level)
     below = base * (1, 2, 4)[doubled]
-    above = honours + (0, 50, 100)[doubled]
+    above = declaring_honours + (0, 50, 100)[doubled]
     if level == 6:
         above += 750 if vulnerable else 500
     elif level == 7:
@@ -261,7 +272,7 @@ def rubber_score(
             above += res * (200 if vulnerable else 100)
         else:
             above += res * (400 if vulnerable else 200)
-    return {"below": below, "above": above, "opponent_above": 0, "result": res}
+    return {"below": below, "above": above, "opponent_above": defending_honours, "result": res}
 
 
 def imps(diff: int) -> int:
@@ -274,13 +285,15 @@ def imps(diff: int) -> int:
 
 
 def butler_datum(scores: list[int]) -> int:
-    """Compute Butler datum (mean rounded to nearest 10; drops top & bottom if n >= 5)."""
+    """Trim one high and low at five tables; round the mean to tens, halves away from zero."""
     if not scores:
         return 0
     ordered = sorted(scores)
     trimmed = ordered[1:-1] if len(ordered) >= 5 else ordered
-    avg = sum(trimmed) / len(trimmed)
-    return int(round(avg / 10.0) * 10)
+    total = sum(trimmed)
+    count = len(trimmed)
+    rounded = ((abs(total) + 5 * count) // (10 * count)) * 10
+    return -rounded if total < 0 else rounded
 
 
 def cross_imps(scores: list[int]) -> list[float]:
@@ -295,13 +308,13 @@ def cross_imps(scores: list[int]) -> list[float]:
     return out
 
 
-def matchpoints(scores: list[int]) -> list[tuple[int, float]]:
-    """Return list of ``(mp, percent)`` for each NS score (2 per beat, 1 per tie)."""
+def matchpoints(scores: list[int]) -> list[tuple[int, float | None]]:
+    """Return ``(mp, percent)`` per NS score (2 per beat, 1 per tie, no percent without comparison)."""
     n = len(scores)
     if n == 0:
         return []
     if n == 1:
-        return [(0, 100.0)]
+        return [(0, None)]
     top = 2 * (n - 1)
     out = []
     for i, s in enumerate(scores):
@@ -351,7 +364,7 @@ def pair_standings(boards: list[dict]) -> list[dict]:
 
     standings = []
     for st in stats.values():
-        pct = round(100.0 * st["mp"] / st["max_mp"], 1) if st["max_mp"] > 0 else 100.0
+        pct = round(100.0 * st["mp"] / st["max_mp"], 1) if st["max_mp"] > 0 else None
         standings.append({
             "pair": st["pair"],
             "boards": st["boards"],
@@ -360,7 +373,7 @@ def pair_standings(boards: list[dict]) -> list[dict]:
             "pct": pct,
             "butler_imps": st["butler_imps"],
         })
-    standings.sort(key=lambda r: (-r["pct"], -r["mp"], r["pair"]))
+    standings.sort(key=lambda r: (r["pct"] is None, -(r["pct"] or 0), -r["mp"], r["pair"]))
     return standings
 
 
@@ -388,13 +401,16 @@ def evaluate_hand(spades: str, hearts: str, diamonds: str, clubs: str, system: s
     valid = set("AKQJT98765432")
     cleaned = {}
     for name, raw in (("S", spades), ("H", hearts), ("D", diamonds), ("C", clubs)):
-        s = (raw or "").upper().replace("10", "T")
-        s = "".join(c for c in s if c in valid)
+        s = (raw or "").strip().upper().replace("10", "T")
+        if any(c not in valid for c in s):
+            raise ValueError(f"Invalid card in {name} suit: {raw!r} (use AKQJT98765432 or 10)")
         if len(set(s)) != len(s):
             raise ValueError(f"Duplicate card in {name} suit: {raw!r}")
         cleaned[name] = s
 
     total_cards = sum(len(v) for v in cleaned.values())
+    if total_cards != 13:
+        raise ValueError(f"A hand must contain exactly 13 cards (got {total_cards})")
     hcp = sum(HCP_VALUES.get(c, 0) for s in cleaned.values() for c in s)
     lengths = [len(cleaned["S"]), len(cleaned["H"]), len(cleaned["D"]), len(cleaned["C"])]
     sorted_lens = sorted(lengths, reverse=True)
@@ -407,10 +423,10 @@ def evaluate_hand(spades: str, hearts: str, diamonds: str, clubs: str, system: s
     sys_low = (system or "Acol").lower()
     is_acol = "acol" in sys_low
     s_len, h_len, d_len, c_len = lengths
-    if hcp >= 23 or (is_acol and hcp >= 22 and not balanced):
+    if hcp >= 23 or (hcp == 22 and (not is_acol or not balanced)):
         suggestion = "2C (Strong artificial / game-forcing)"
     elif balanced and (20 <= hcp <= 22):
-        suggestion = "2NT (20–22 balanced)"
+        suggestion = "2NT (20–22 balanced)" if is_acol else "2NT (20–21 balanced)"
     elif is_acol and balanced and (12 <= hcp <= 14):
         suggestion = "1NT (Acol 12–14 weak NT)"
     elif (not is_acol) and balanced and (15 <= hcp <= 17):
