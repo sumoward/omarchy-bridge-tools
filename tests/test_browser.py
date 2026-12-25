@@ -256,6 +256,30 @@ console.log(JSON.stringify([retained, reset, afterNT, state.rubber.history.map((
 """)
         self.assertEqual(result, [["100", "we"], ["0", ""], "0", [[100, 0], [0, 150]]])
 
+    def test_traveller_allows_multiple_tables_without_pair_ids(self):
+        boards, writes, message, legacy = self.browser("""
+state.boards = [{ board: 1, nsPair: "NS", ewPair: "EW", ns: 140 }];
+const requests = [];
+globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
+$("s-board").value = "1";
+$("s-tricks").value = "10";
+const add = $("add-trav-btn").events.click;
+$("s-ew").value = "4";
+await add();
+$("s-ns").value = " ";
+$("s-ew").value = "5";
+await add();
+$("s-ns").value = "4";
+$("s-ew").value = "";
+await add();
+const legacy = repeatedPairs([{ nsPair: "?", ewPair: "EW" }, { nsPair: "?", ewPair: "EW" }]);
+console.log(JSON.stringify([state.boards.map((b) => [b.nsPair, b.ewPair]), requests.length, $("toast").textContent, legacy]));
+""")
+        self.assertEqual(boards, [["NS", "EW"], ["", "4"], ["", "5"]])
+        self.assertEqual(writes, 2)
+        self.assertIn("Each pair can appear only once", message)
+        self.assertEqual(legacy, [])
+
     def test_pair_duplicates_and_preset_preserves_printable_partnership(self):
         pairs, original, card, print_field = self.browser(r"""
 state.convention = { partnership: "Ward & Partner" };
