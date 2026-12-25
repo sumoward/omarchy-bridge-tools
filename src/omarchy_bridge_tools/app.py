@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fcntl
 import json
 import math
 import os
@@ -1554,17 +1555,19 @@ def save_data_atomic(data: object, path: Path | None = None) -> int:
     normalized = _normalize_data(data)
     expected_revisions = [normalized.pop(key) for key in ("expectedRevision", "baseRevision") if key in normalized]
     with DATA_LOCK:
-        current_revision = _read_data(target)["revision"]
-        if any(type(expected) is not int or expected != current_revision for expected in expected_revisions):
-            raise SaveConflict(current_revision)
-        new_revision = normalized["revision"] = current_revision + 1
-        payload = (json.dumps(normalized, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
-        _replace_data_file(target, payload)
-        return new_revision
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.with_name(target.name + ".lock").open("a") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            current_revision = _read_data(target)["revision"]
+            if any(type(expected) is not int or expected != current_revision for expected in expected_revisions):
+                raise SaveConflict(current_revision)
+            new_revision = normalized["revision"] = current_revision + 1
+            payload = (json.dumps(normalized, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+            _replace_data_file(target, payload)
+            return new_revision
 
 
 def _replace_data_file(target: Path, payload: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".bridge-", suffix=".tmp", dir=str(target.parent))
     try:
         with os.fdopen(fd, "wb") as f:

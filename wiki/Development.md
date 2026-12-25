@@ -61,8 +61,10 @@ not be read or saved).
 - Local server binds to `127.0.0.1`, verifies loopback Host and any Origin
   supplied for writes, validates session JSON, and enforces a 1 MiB POST cap.
   It serializes file access, writes atomically in UTF-8, and leaves unreadable
-  or invalid files alone. It compares revisions under the same lock as the
-  write. Each tab queues saves, keeps its draft on conflict, and lets the user
+  or invalid files alone. It holds an exclusive lock on a sidecar
+  `<data_path>.lock` file while comparing revisions and writing, even when
+  multiple server processes share the same data file. Each tab queues saves,
+  keeps its draft on conflict, and lets the user
   export it, reload the saved session, or explicitly overwrite it if the
   revision has not changed again.
 - All user-entered data in the web UI is rendered exclusively via DOM
