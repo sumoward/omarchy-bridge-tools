@@ -19,7 +19,14 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Syntax check
-        run: python -m py_compile src/omarchy_bridge_tools/*.py tests/*.py
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m py_compile src/omarchy_bridge_tools/*.py tests/*.py
+          bash -n scripts/launch.sh
+          python -m json.tool manifest.json > /dev/null
+          python -c 'from omarchy_bridge_tools.app import HTML; print(HTML.split("<script>")[1].split("</script>")[0])' | node --check
       - name: Unit tests
         env:
           PYTHONPATH: src
