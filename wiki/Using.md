@@ -52,7 +52,8 @@ conflict, ordinary saves do not change the saved session.
 - **Export draft** downloads the tab's current draft as a JSON backup without
   changing either version.
 - **Reload latest** discards the tab's draft and loads the saved session.
-  Export the draft first to keep it.
+  Export the draft first to keep it. If you edit this tab while the reload
+  is in progress, it cancels the reload and keeps your draft.
 - **Overwrite anyway** explicitly replaces the entire saved session with this
   tab's draft. If another tab saved again since the warning, the app warns
   again instead of replacing that newer version.

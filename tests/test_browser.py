@@ -304,6 +304,39 @@ console.log(JSON.stringify({ hiddenOnLoad, warning, filename, draft, failedReloa
         self.assertEqual([call["expectedRevision"] for call in result["calls"]], [0, 1])
         self.assertEqual(result["loadCount"], 3)
 
+    def test_reload_latest_keeps_edits_made_while_request_is_pending(self):
+        result = self.browser("""
+const calls = [];
+let finishReload;
+globalThis.fetch = (_, request) => {
+  if (!request) return new Promise((resolve) => { finishReload = resolve; });
+  calls.push(JSON.parse(request.body));
+  return calls.length === 1
+    ? { status: 409, json: async () => ({ currentRevision: 1, message: "Newer session" }) }
+    : saved(2);
+};
+$("s-board").value = "2";
+$("s-tricks").value = "10";
+await $("add-trav-btn").events.click();
+const reloading = $("reload-latest-btn").events.click();
+await Promise.resolve();
+$("s-board").value = "3";
+await $("add-trav-btn").events.click();
+finishReload({ ok: true, json: async () => ({ data: { revision: 1, boards: [{ board: 7 }] } }) });
+await reloading;
+const draft = state.boards.map(({ board }) => board);
+const warning = [$("save-conflict").hidden, $("save-error").textContent, dataRevision];
+await $("overwrite-btn").events.click();
+console.log(JSON.stringify({ draft, warning, calls, savedRevision: dataRevision }));
+""")
+        self.assertEqual(result["draft"], [2, 3])
+        self.assertFalse(result["warning"][0])
+        self.assertIn("Reload canceled", result["warning"][1])
+        self.assertEqual(result["warning"][2], 0)
+        self.assertEqual([call["expectedRevision"] for call in result["calls"]], [0, 1])
+        self.assertEqual([[row["board"] for row in call["boards"]] for call in result["calls"]], [[2], [2, 3]])
+        self.assertEqual(result["savedRevision"], 2)
+
     def test_overwrite_remains_conditional_and_uses_current_draft(self):
         calls, raced, succeeded, revision = self.browser("""
 const calls = [];

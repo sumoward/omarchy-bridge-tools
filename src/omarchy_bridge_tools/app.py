@@ -1365,18 +1365,22 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     return saveQueue;
   }
 
-  async function loadSession() {
+  async function fetchSession() {
     const response = await fetch("/api/data");
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error);
-    const { revision, expectedRevision, baseRevision, ...loaded } = payload.data;
+    return payload;
+  }
+
+  function applySession({ data, presets = {} }) {
+    const { revision, expectedRevision, baseRevision, ...loaded } = data;
     if (loaded.traveller) {
       if (!loaded.boards?.length) loaded.boards = flattenTraveller(loaded.traveller);
       delete loaded.traveller;
     }
     state = loaded;
     dataRevision = revision;
-    PRESETS = payload.presets || {};
+    PRESETS = presets;
     const sel = $("preset-select");
     sel.textContent = "";
     Object.keys(PRESETS).forEach((name) => {
@@ -1402,9 +1406,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   $("reload-latest-btn").addEventListener("click", () => resolveConflict(async () => {
     reloadingLatest = true;
+    const draft = JSON.stringify(state);
     try {
       await saveQueue;
-      await loadSession();
+      const latest = await fetchSession();
+      if (JSON.stringify(state) !== draft) {
+        showSaveError("Reload canceled because you edited this tab while it was loading. Your draft was kept.");
+        return;
+      }
+      applySession(latest);
       renderTraveller();
       renderRubber();
       renderConv();
@@ -1425,7 +1435,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       "apply-preset-btn", "save-card-btn"].map($);
     writeControls.forEach((el) => { el.disabled = true; });
     try {
-      await loadSession();
+      applySession(await fetchSession());
       showConflict(null);
       writeControls.forEach((el) => { el.disabled = false; });
     } catch (e) {
