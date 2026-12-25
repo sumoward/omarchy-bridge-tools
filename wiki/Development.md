@@ -34,6 +34,21 @@ PYTHONPATH=src python3 -c 'from omarchy_bridge_tools.app import HTML; print(HTML
 PYTHONPATH=src python3 -m omarchy_bridge_tools --selftest
 ```
 
+## HTTP API
+
+Served on `127.0.0.1` only; requests with a non-loopback Host get `403`.
+
+| Request | Response |
+| --- | --- |
+| `GET /` or `/index.html` | The web app. |
+| `GET /api/health` | `{"ok": true, "app": "omarchy-bridge-tools", "version": "…"}` |
+| `GET /api/data` | `{"data": …, "presets": …}`; `500` if the session file cannot be read or is invalid. |
+| `POST /api/data` | Replaces the session from a JSON body (`Content-Type: application/json`); returns `{"ok": true}`. |
+
+A rejected write returns `400` (invalid data or `Content-Length`), `403` (Host
+or Origin), `413` (over 1 MiB), `415` (content type), or `500` (the file could
+not be read or saved).
+
 ## Security & Storage Notes
 
 - Local server binds to `127.0.0.1`, verifies loopback Host and any Origin

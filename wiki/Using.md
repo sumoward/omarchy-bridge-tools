@@ -64,9 +64,13 @@ not stop an already-running server. Use Ctrl+C for a foreground server.
 
 ## Quick CLI Commands
 
+Run these from the checkout (for the installed plugin,
+`~/.config/omarchy/plugins/io.github.sumoward.bridge-tools`). After
+`pip install .`, `omarchy-bridge-tools` can replace `./scripts/launch.sh`.
+
 ```sh
-omarchy-bridge-tools --board 7
-omarchy-bridge-tools --score 4S --vul --result 1
-omarchy-bridge-tools --score 3NTx --tricks 9
-omarchy-bridge-tools --selftest
+./scripts/launch.sh --board 7
+./scripts/launch.sh --score 4S --vul --result 1
+./scripts/launch.sh --score 3NTx --tricks 9
+./scripts/launch.sh --selftest
 ```
