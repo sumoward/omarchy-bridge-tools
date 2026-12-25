@@ -4,6 +4,31 @@ All notable changes to Omarchy Bridge Tools are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Validate session imports and local JSON writes, serialize same-page saves,
+  and surface failures without overwriting invalid session files. Require
+  loopback Host/Origin headers where applicable and a JSON write content type.
+- Neutralize formula-like CSV text cells and emit CRLF records without changing
+  numeric scores.
+- Apply correct Rubber Bridge honours to either side; show game separators
+  and tied totals. Leave single-table travellers unscored, flag repeated
+  pairs, and use consistent Butler rounding.
+- Validate 13-card hands, correct the SAYC 2NT range, and clarify doubled
+  undertricks and the game threshold in the reference.
+- Preserve partnership names when applying a preset and print full field
+  text. Add keyboard tab navigation, visible focus, and dark mode.
+- Report CLI errors without tracebacks and use the actual port for a port-0
+  launch. The plugin launcher runs its checkout rather than a global binary.
+
+### Changed
+
+- Require Python 3.10+. Document setup, headless use, recovery, accessibility,
+  and contributions. CI now checks Bash, the manifest, embedded JavaScript,
+  CSV output, and Python/JavaScript scoring parity.
+
 ## [0.2.0] - 2026-12-22
 
 ### Fixed

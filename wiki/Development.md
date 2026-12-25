@@ -1,6 +1,7 @@
 # Development
 
-Python 3.10+, standard library only — no external runtime or test dependencies.
+Python 3.10+, standard library only at runtime. Install Node.js to run the
+browser parity tests; they are skipped locally if Node is unavailable.
 
 ## Layout
 
@@ -15,22 +16,30 @@ src/omarchy_bridge_tools/
 tests/
   test_scoring.py  unit tests for duplicate/rubber scoring, board cycle, IMPs, MP, standings, hand eval
   test_app.py      HTTP API, atomic UTF-8 storage, error handling, and CLI tests
-scripts/launch.sh  executable Omarchy launcher (PYTHONPATH fallback, no pip install needed)
+  test_browser.py browser scoring parity, CSV, and session handling via Node
+scripts/launch.sh  executable launcher (uses the checkout; no pip install needed)
 BarWidget.qml      Omarchy bar launcher tile
 manifest.json      Omarchy plugin manifest (io.github.sumoward.bridge-tools)
-.github/workflows/ci.yml   syntax, unittest, selftest, and CLI checks on Python 3.10–3.13
+.github/workflows/ci.yml   Python 3.10–3.13, unittest, CLI, Bash, manifest, and JS checks
 ```
 
 ## Running Tests
 
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
+python3 -m py_compile src/omarchy_bridge_tools/*.py tests/*.py
+bash -n scripts/launch.sh
+python3 -m json.tool manifest.json >/dev/null
+PYTHONPATH=src python3 -c 'from omarchy_bridge_tools.app import HTML; print(HTML.split("<script>")[1].split("</script>")[0])' | node --check
 PYTHONPATH=src python3 -m omarchy_bridge_tools --selftest
 ```
 
 ## Security & Storage Notes
 
-- Local server binds strictly to `127.0.0.1`, verifies localhost `Host` headers,
-  enforces a 1 MiB POST cap, and writes `data.json` atomically in UTF-8.
+- Local server binds to `127.0.0.1`, verifies loopback Host and any Origin
+  supplied for writes, validates session JSON, and enforces a 1 MiB POST cap.
+  It serializes file access, writes atomically in UTF-8, and leaves unreadable
+  or invalid files alone. One page queues saves; different tabs can still
+  overwrite one another, so edit from one tab at a time.
 - All user-entered data in the web UI is rendered exclusively via DOM
   `textContent` / `.value` (never raw `innerHTML`).
