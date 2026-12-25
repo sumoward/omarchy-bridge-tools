@@ -394,7 +394,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
         <select id="r-hon"></select>
       </label>
       <label>Honours recipient
-        <select id="r-hon-side"><option value="we">We</option><option value="they">They</option></select>
+        <select id="r-hon-side"><option value="">Declarer's side (default)</option><option value="we">We</option><option value="they">They</option></select>
       </label>
       <button type="button" id="r-add-btn" style="margin-top:18px">Score Deal</button>
       <button type="button" id="r-new-btn" class="secondary" style="margin-top:18px">New Rubber</button>
@@ -977,16 +977,23 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   }
 
   function syncRubberHonoursOptions() {
+    const strain = $("r-suit").value === "NT" ? "nt" : "trump";
     const options = [[0, "None (0)"]];
-    if ($("r-suit").value === "NT") options.push([150, "4 aces in one hand (150)"]);
+    if (strain === "nt") options.push([150, "4 aces in one hand (150)"]);
     else options.push([100, "4 trump honours in one hand (100)"], [150, "5 trump honours in one hand (150)"]);
     const select = $("r-hon");
+    const previous = select.dataset.strain === strain ? select.value : "0";
     select.replaceChildren(...options.map(([points, label]) => new Option(label, String(points))));
-    select.value = "0";
+    select.value = previous;
+    select.dataset.strain = strain;
+  }
+
+  function resetRubberHonours() {
+    $("r-hon").value = "0";
+    $("r-hon-side").value = "";
   }
 
   $("r-suit").addEventListener("change", syncRubberHonoursOptions);
-  $("r-side").addEventListener("change", () => { $("r-hon-side").value = $("r-side").value; });
 
   $("r-add-btn").addEventListener("click", async () => {
     const rb = ensureRubber();
@@ -998,7 +1005,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     const tricks = Math.max(0, Math.min(13, parseInt($("r-tricks").value, 10) || 0));
     const hon = Number($("r-hon").value);
     const vul = side === "we" ? rb.weGames >= 1 : rb.theyGames >= 1;
-    const score = rubberDealScore(level, suit, dbl, vul, tricks, hon, $("r-hon-side").value !== side);
+    const recipient = $("r-hon-side").value || side;
+    const score = rubberDealScore(level, suit, dbl, vul, tricks, hon, recipient !== side);
     const note = formatContract(level, suit, dbl, score.result);
     const weAbove = side === "we" ? score.above : score.opponent_above;
     const theyAbove = side === "we" ? score.opponent_above : score.above;
@@ -1031,12 +1039,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
         rb.finished = true;
       }
     }
+    resetRubberHonours();
     renderRubber();
     await saveData("Rubber deal scored");
   });
 
   $("r-new-btn").addEventListener("click", async () => {
     state.rubber = newRubber();
+    resetRubberHonours();
     renderRubber();
     await saveData("Started new rubber");
   });

@@ -203,6 +203,32 @@ console.log(JSON.stringify([suit, $("r-hon").children, rubberBelowLines(input), 
         ])
         self.assertEqual(empty, {"we": [], "they": []})
 
+    def test_rubber_contract_edits_preserve_explicit_honours_until_next_deal(self):
+        result = self.browser("""
+globalThis.fetch = async () => ({ ok: true });
+for (const [id, value] of Object.entries({side: "we", suit: "S", level: "2", tricks: "8", dbl: "0"})) {
+  $("r-" + id).value = value;
+}
+syncRubberHonoursOptions();
+$("r-hon").value = "100";
+$("r-hon-side").value = "we";
+$("r-side").value = "they";
+$("r-side").events.change?.();
+$("r-suit").value = "H";
+$("r-suit").events.change();
+const retained = [$("r-hon").value, $("r-hon-side").value];
+await $("r-add-btn").events.click();
+const reset = [$("r-hon").value, $("r-hon-side").value];
+$("r-hon").value = "150";
+$("r-suit").value = "NT";
+$("r-suit").events.change();
+const afterNT = $("r-hon").value;
+$("r-hon").value = "150";
+await $("r-add-btn").events.click();
+console.log(JSON.stringify([retained, reset, afterNT, state.rubber.history.map((h) => [h.weAbove, h.theyAbove])]));
+""")
+        self.assertEqual(result, [["100", "we"], ["0", ""], "0", [[100, 0], [0, 150]]])
+
     def test_pair_duplicates_and_preset_preserves_printable_partnership(self):
         pairs, original, card, print_field = self.browser(r"""
 state.convention = { partnership: "Ward & Partner" };
