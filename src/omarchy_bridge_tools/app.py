@@ -1199,6 +1199,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   $("imp-json-btn").addEventListener("click", () => $("imp-file").click());
 
+  function flattenTraveller(traveller) {
+    return Object.entries(traveller).flatMap(([board, rows]) => rows.map((row) => ({ ...row, board: Number(board) })));
+  }
+
   function prepareImport(current, raw) {
     const data = JSON.parse(raw, (_, value) => {
       if (typeof value === "number" && !Number.isFinite(value)) throw new Error("JSON numbers must be finite.");
@@ -1250,9 +1254,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
     const merged = { ...current, ...data };
     if (!Object.hasOwn(data, "boards") && Object.hasOwn(data, "traveller")) {
-      merged.boards = Object.entries(data.traveller).flatMap(([board, rows]) => rows.map((row) => ({ ...row, board: Number(board) })));
+      merged.boards = flattenTraveller(data.traveller);
     }
-    delete merged.traveller;
+    if (Object.hasOwn(data, "boards") || Object.hasOwn(data, "traveller")) delete merged.traveller;
     if (Object.hasOwn(data, "rubber")) merged.rubber = { ...newRubber(), ...data.rubber };
     merged.convention = { ...current.convention, ...(data.convention ?? data.conventions) };
     return merged;
@@ -1335,6 +1339,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error);
       state = payload.data || payload;
+      if (state.traveller) {
+        if (!state.boards?.length) state.boards = flattenTraveller(state.traveller);
+        delete state.traveller;
+      }
       PRESETS = payload.presets || {};
       const sel = $("preset-select");
       sel.textContent = "";

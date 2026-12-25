@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import unittest
 
-from omarchy_bridge_tools.app import HTML
+from omarchy_bridge_tools.app import HTML, _normalize_data
 from omarchy_bridge_tools.scoring import butler_datum, duplicate_score, evaluate_hand, imps, rubber_score
 
 
@@ -187,6 +187,33 @@ console.log(JSON.stringify([snapshots, await Promise.all(exports.map(async (blob
         for versions in (snapshots, exports):
             self.assertEqual([data["boards"] for data in versions], [[{"board": 1, "ns": 100}], []])
             self.assertTrue(all("traveller" not in data for data in versions))
+
+    def test_convention_import_keeps_traveller_loaded_from_session_file(self):
+        grouped = {"3": [{"board": 1, "ns": 140, "extra": True}], "5": [], "7": [{"ns": -50}]}
+        for data, expected in (
+            ({"traveller": grouped}, [{"board": 3, "ns": 140, "extra": True}, {"board": 7, "ns": -50}]),
+            ({"boards": [{"board": 8, "ns": 420}], "traveller": grouped}, [{"board": 8, "ns": 420}]),
+            ({"traveller": {"5": []}}, []),
+        ):
+            with self.subTest(data=data):
+                loaded, requests = self.browser("""
+const requests = [];
+globalThis.fetch = async (_, request) => {
+  if (request) requests.push(JSON.parse(request.body));
+  return { ok: true, json: async () => ({ data: input }) };
+};
+await init();
+const loaded = state.boards;
+const fileInput = $("imp-file");
+fileInput.files = [{ text: async () => JSON.stringify({ convention: { partnership: "Imported" } }) }];
+await fileInput.events.change({ target: fileInput });
+console.log(JSON.stringify([loaded, requests]));
+""", _normalize_data(data))
+                self.assertEqual(loaded, expected)
+                self.assertEqual(len(requests), 1)
+                self.assertEqual(requests[0]["boards"], expected)
+                self.assertNotIn("traveller", requests[0])
+                self.assertEqual(requests[0]["convention"]["partnership"], "Imported")
 
     def test_save_queue_uses_ordered_snapshots_and_recovers_after_error(self):
         result = self.browser("""
