@@ -42,8 +42,15 @@ Served on `127.0.0.1` only; requests with a non-loopback Host get `403`.
 | --- | --- |
 | `GET /` or `/index.html` | The web app. |
 | `GET /api/health` | `{"ok": true, "app": "omarchy-bridge-tools", "version": "…"}` |
-| `GET /api/data` | `{"data": …, "presets": …}`; `500` if the session file cannot be read or is invalid. |
-| `POST /api/data` | Replaces the session from a JSON body (`Content-Type: application/json`); returns `{"ok": true}`. |
+| `GET /api/data` | `{"data": …, "presets": …}`; `data.revision` is an integer (0 for a new or legacy session). Returns `500` if the file cannot be read or is invalid. |
+| `POST /api/data` | Replaces the session from a JSON body (`Content-Type: application/json`); returns `{"status": "ok", "revision": …}` with the incremented revision. |
+
+Send the last read or saved revision as `expectedRevision` (`baseRevision`
+is also accepted). A non-integer or mismatching revision returns `409` with
+`{"error": "conflict", "message": …, "currentRevision": …}` and leaves the
+file unchanged. Omitting the precondition remains supported for older direct
+API callers and makes their writes unconditional. The server manages the
+stored revision and never persists either precondition field.
 
 A rejected write returns `400` (invalid data or `Content-Length`), `403` (Host
 or Origin), `413` (over 1 MiB), `415` (content type), or `500` (the file could
@@ -54,7 +61,9 @@ not be read or saved).
 - Local server binds to `127.0.0.1`, verifies loopback Host and any Origin
   supplied for writes, validates session JSON, and enforces a 1 MiB POST cap.
   It serializes file access, writes atomically in UTF-8, and leaves unreadable
-  or invalid files alone. One page queues saves; different tabs can still
-  overwrite one another, so edit from one tab at a time.
+  or invalid files alone. It compares revisions under the same lock as the
+  write. Each tab queues saves, keeps its draft on conflict, and lets the user
+  export it, reload the saved session, or explicitly overwrite it if the
+  revision has not changed again.
 - All user-entered data in the web UI is rendered exclusively via DOM
   `textContent` / `.value` (never raw `innerHTML`).

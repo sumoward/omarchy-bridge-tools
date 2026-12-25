@@ -153,6 +153,50 @@ class TestAppHttpAndCli(unittest.TestCase):
                 self.assertIn("system", data["convention"])
                 self.assertEqual(load_data(path), data)
 
+    def test_session_revisions_protect_stale_writes(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "data.json"
+                if legacy:
+                    path.write_text('{"boards":[{"board":7}]}', encoding="utf-8")
+                with running_server(path) as url:
+                    url += "/api/data"
+
+                    def post(**data):
+                        return json_response(url, data=json.dumps(data).encode(),
+                                             headers={"Content-Type": "application/json"})
+
+                    status, initial = json_response(url)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(initial["data"]["revision"], 0)
+                    self.assertEqual(initial["data"]["boards"], [{"board": 7}] if legacy else [])
+                    self.assertEqual(post(boards=[{"board": 1}], expectedRevision=0, revision=99),
+                                     (200, {"status": "ok", "revision": 1}))
+                    saved = path.read_bytes()
+                    for stale in (0, True, "1", 1.0, None):
+                        with self.subTest(expected=stale):
+                            status, conflict = post(boards=[{"board": 2}], expectedRevision=stale)
+                            self.assertEqual(status, 409)
+                            self.assertEqual(conflict["error"], "conflict")
+                            self.assertTrue(conflict["message"])
+                            self.assertEqual(conflict["currentRevision"], 1)
+                            self.assertEqual(path.read_bytes(), saved)
+                    status, latest = json_response(url)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(latest["data"]["boards"], [{"board": 1}])
+                    self.assertEqual(post(boards=[{"board": 2}], expectedRevision=latest["data"]["revision"]),
+                                     (200, {"status": "ok", "revision": 2}))
+                    self.assertEqual(post(boards=[], baseRevision=1)[0], 409)
+                    self.assertEqual(post(boards=[], baseRevision=2),
+                                     (200, {"status": "ok", "revision": 3}))
+                    self.assertEqual(post(boards=[]), (200, {"status": "ok", "revision": 4}))
+                    persisted = json.loads(path.read_bytes())
+                    self.assertEqual(persisted["revision"], 4)
+                    self.assertEqual(persisted["boards"], [])
+                    self.assertNotIn("expectedRevision", json.loads(saved))
+                    self.assertNotIn("expectedRevision", persisted)
+                    self.assertNotIn("baseRevision", persisted)
+
     def test_invalid_post_returns_json_error_without_changing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data.json"

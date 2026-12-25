@@ -107,6 +107,7 @@ CONVENTION_PRESETS: dict[str, dict[str, str]] = {
 }
 
 DEFAULT_DATA: dict = {
+    "revision": 0,
     "boards": [],
     "rubber": {
         "weGames": 0,
@@ -255,7 +256,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .conv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 .print-value { display: none; }
-#save-error { padding: 8px 12px; border: 1px solid var(--red); background: var(--card); color: var(--red); }
+#save-error, #save-conflict { padding: 8px 12px; border: 1px solid var(--red); background: var(--card); color: var(--red); }
+#save-conflict-message { margin: 0 0 8px; }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media print {
   header { background: #fff; color: #000; border-bottom: 2px solid #000; padding: 8px 0; }
   nav.tabs, button, .no-print, #toast { display: none !important; }
@@ -285,6 +288,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     <button type="button" class="tab-btn" id="pick-card" role="tab" aria-selected="false" aria-controls="tab-card" tabindex="-1" data-tab="card">Convention Card</button>
   </nav>
   <p id="save-error" role="alert" hidden></p>
+  <div id="save-conflict" class="no-print" hidden>
+    <p id="save-conflict-message" role="alert"></p>
+    <div class="conflict-actions">
+      <button type="button" id="export-draft-btn" class="secondary">Export draft</button>
+      <button type="button" id="reload-latest-btn">Reload latest</button>
+      <button type="button" id="overwrite-btn" class="danger">Overwrite anyway</button>
+    </div>
+  </div>
 
   <!-- TAB 1: DUPLICATE SCORER -->
   <section id="tab-scorer" class="card" role="tabpanel" aria-labelledby="pick-scorer">
@@ -498,6 +509,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   let PRESETS = {};
   let state = { boards: [], rubber: null, convention: {} };
+  let dataRevision = 0;
+  let conflictRevision = null;
+  let reloadingLatest = false;
   let scorer = { level: 4, suit: "H", decl: "S", dbl: 0, vul: false };
   let saveQueue = Promise.resolve();
   const $ = (id) => document.getElementById(id);
@@ -1196,6 +1210,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     download("bridge-tools-backup.json", JSON.stringify(state, null, 2) + "\n", "application/json");
   });
 
+  $("export-draft-btn").addEventListener("click", () => {
+    download("bridge-tools-draft.json", JSON.stringify(state, null, 2) + "\n", "application/json");
+  });
+
   $("imp-json-btn").addEventListener("click", () => $("imp-file").click());
 
   function flattenTraveller(traveller) {
@@ -1252,6 +1270,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     }
 
     const merged = { ...current, ...data };
+    for (const key of ["revision", "expectedRevision", "baseRevision"]) delete merged[key];
     if (!Object.hasOwn(data, "boards") && Object.hasOwn(data, "traveller")) {
       merged.boards = flattenTraveller(data.traveller);
     }
@@ -1305,19 +1324,37 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     error.hidden = !message;
   }
 
-  function saveData(message) {
-    const body = JSON.stringify(state);
+  function showConflict(revision, message = "") {
+    conflictRevision = revision;
+    $("save-conflict").hidden = revision === null;
+    $("save-conflict-message").textContent = revision === null ? "" :
+      message + " Reloading discards this draft; export it first to keep a copy. Overwriting replaces the entire saved session.";
+  }
+
+  function saveData(message, overwriteRevision = null) {
+    if (reloadingLatest) return saveQueue;
+    const snapshot = JSON.stringify(state);
     saveQueue = saveQueue.then(async () => {
+      if (conflictRevision !== null && overwriteRevision === null) return;
       try {
         const response = await fetch("/api/data", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body
+          body: JSON.stringify({ ...JSON.parse(snapshot), expectedRevision: overwriteRevision ?? dataRevision })
         });
+        if (response.status === 409) {
+          const conflict = await response.json();
+          showSaveError("");
+          showConflict(conflict.currentRevision, conflict.message);
+          return;
+        }
         if (!response.ok) {
           const details = await response.json().catch(() => ({}));
           throw new Error(details.error || `HTTP ${response.status}`);
         }
+        const saved = await response.json();
+        dataRevision = saved.revision;
+        showConflict(null);
         showSaveError("");
         if (message) toast(message);
       } catch (error) {
@@ -1327,6 +1364,59 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     return saveQueue;
   }
 
+  async function loadSession() {
+    const response = await fetch("/api/data");
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error);
+    const { revision, expectedRevision, baseRevision, ...loaded } = payload.data;
+    if (loaded.traveller) {
+      if (!loaded.boards?.length) loaded.boards = flattenTraveller(loaded.traveller);
+      delete loaded.traveller;
+    }
+    state = loaded;
+    dataRevision = revision;
+    PRESETS = payload.presets || {};
+    const sel = $("preset-select");
+    sel.textContent = "";
+    Object.keys(PRESETS).forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name; opt.textContent = name;
+      sel.appendChild(opt);
+    });
+  }
+
+  async function resolveConflict(action) {
+    const buttons = [$("reload-latest-btn"), $("overwrite-btn")];
+    if (conflictRevision === null || buttons[0].disabled) return;
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      await action();
+    } finally {
+      buttons.forEach((button) => { button.disabled = false; });
+    }
+  }
+
+  $("overwrite-btn").addEventListener("click", () =>
+    resolveConflict(() => saveData("Replaced the saved session with this draft", conflictRevision)));
+
+  $("reload-latest-btn").addEventListener("click", () => resolveConflict(async () => {
+    reloadingLatest = true;
+    try {
+      await saveQueue;
+      await loadSession();
+      renderTraveller();
+      renderRubber();
+      renderConv();
+      showConflict(null);
+      showSaveError("");
+      toast("Loaded the latest saved session");
+    } catch (error) {
+      showSaveError("Could not reload the latest session; your draft is still in this tab: " + error.message);
+    } finally {
+      reloadingLatest = false;
+    }
+  }));
+
   async function init() {
     buildScorerPills();
     syncRubberHonoursOptions();
@@ -1334,22 +1424,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       "apply-preset-btn", "save-card-btn"].map($);
     writeControls.forEach((el) => { el.disabled = true; });
     try {
-      const response = await fetch("/api/data");
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error);
-      state = payload.data || payload;
-      if (state.traveller) {
-        if (!state.boards?.length) state.boards = flattenTraveller(state.traveller);
-        delete state.traveller;
-      }
-      PRESETS = payload.presets || {};
-      const sel = $("preset-select");
-      sel.textContent = "";
-      Object.keys(PRESETS).forEach((name) => {
-        const opt = document.createElement("option");
-        opt.value = name; opt.textContent = name;
-        sel.appendChild(opt);
-      });
+      await loadSession();
+      showConflict(null);
       writeControls.forEach((el) => { el.disabled = false; });
     } catch (e) {
       showSaveError("Failed to load local data; saving is disabled. " + e.message);
@@ -1371,6 +1447,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 class DataFileError(OSError):
     """The existing session file could not be loaded safely."""
+
+
+class SaveConflict(Exception):
+    def __init__(self, current_revision: int):
+        super().__init__("Another tab saved a newer session. Your changes were not saved.")
+        self.current_revision = current_revision
 
 
 def _validate_fields(value: dict, fields: dict, location: str) -> None:
@@ -1453,7 +1535,10 @@ def _read_data(target: Path) -> dict:
     except (OSError, UnicodeError) as exc:
         raise DataFileError("Could not read the existing session file; it was left untouched.") from exc
     try:
-        return _normalize_data(_decode_json(raw))
+        data = _normalize_data(_decode_json(raw))
+        if type(data["revision"]) is not int or data["revision"] < 0:
+            raise ValueError("revision must be a non-negative integer")
+        return data
     except (ValueError, RecursionError) as exc:
         raise DataFileError(f"Invalid existing session data: {exc}. The file was left untouched.") from exc
 
@@ -1463,13 +1548,19 @@ def load_data(path: Path | None = None) -> dict:
         return _read_data(path or DATA)
 
 
-def save_data_atomic(data: object, path: Path | None = None) -> None:
+def save_data_atomic(data: object, path: Path | None = None) -> int:
     """Atomically save UTF-8 JSON to disk so crashes never corrupt user data."""
     target = path or DATA
-    payload = (json.dumps(_normalize_data(data), indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    normalized = _normalize_data(data)
+    expected_revisions = [normalized.pop(key) for key in ("expectedRevision", "baseRevision") if key in normalized]
     with DATA_LOCK:
-        _read_data(target)
+        current_revision = _read_data(target)["revision"]
+        if any(type(expected) is not int or expected != current_revision for expected in expected_revisions):
+            raise SaveConflict(current_revision)
+        new_revision = normalized["revision"] = current_revision + 1
+        payload = (json.dumps(normalized, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
         _replace_data_file(target, payload)
+        return new_revision
 
 
 def _replace_data_file(target: Path, payload: bytes) -> None:
@@ -1564,7 +1655,13 @@ def make_handler(data_path: Path | None = None):
             raw = self.rfile.read(length)
             try:
                 parsed = _decode_json(raw.decode("utf-8"))
-                save_data_atomic(parsed, data_path)
+                revision = save_data_atomic(parsed, data_path)
+            except SaveConflict as exc:
+                payload = json.dumps({
+                    "error": "conflict", "message": str(exc), "currentRevision": exc.current_revision,
+                }).encode("utf-8")
+                self._send(409, payload, "application/json")
+                return
             except (ValueError, RecursionError) as exc:
                 self._error(400, f"Invalid session data: {exc}")
                 return
@@ -1574,7 +1671,7 @@ def make_handler(data_path: Path | None = None):
             except OSError:
                 self._error(500, "Could not save the session file.")
                 return
-            self._send(200, b'{"ok":true}', "application/json")
+            self._send(200, json.dumps({"status": "ok", "revision": revision}).encode("utf-8"), "application/json")
 
     return BridgeHandler
 

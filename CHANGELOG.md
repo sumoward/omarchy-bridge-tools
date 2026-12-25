@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Prevent stale browser tabs from silently overwriting a newer saved session.
+  Keep the unsaved draft and offer JSON export, reload, or explicit overwrite.
 - Validate session imports and local JSON writes, serialize same-page saves,
   and surface failures without overwriting invalid session files. Require
   loopback Host/Origin headers where applicable and a JSON write content type.

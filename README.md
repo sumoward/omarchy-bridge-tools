@@ -68,6 +68,11 @@ For headless use, open the printed URL on the **same machine**. Import and expor
 JSON from the Traveller tab to back up the full session, including the rubber
 pad and convention card.
 
+If another tab saves first, this tab keeps your draft and warns instead of
+overwriting the saved session. Use **Export draft** to keep a JSON copy,
+**Reload latest** to discard the draft and load the saved session, or
+**Overwrite anyway** to explicitly replace the saved session with this draft.
+
 ## Development & Tests
 
 ```sh
