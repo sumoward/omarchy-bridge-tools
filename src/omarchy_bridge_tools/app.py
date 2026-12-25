@@ -711,8 +711,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
     return {
       board: Math.max(1, parseInt($("s-board").value, 10) || 1),
-      nsPair: $("s-ns").value.trim() || "NS",
-      ewPair: $("s-ew").value.trim() || "EW",
+      nsPair: $("s-ns").value.trim(),
+      ewPair: $("s-ew").value.trim(),
       lead: $("s-lead").value.trim(),
       level: scorer.level,
       suit: scorer.suit,
@@ -758,12 +758,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     return el;
   }
 
+  function travellerPairId(pair) {
+    const id = pair?.trim();
+    return !id || ["NS", "EW", "?"].includes(id) ? "" : id;
+  }
+
   function repeatedPairs(rows) {
     const seen = new Set();
     const duplicates = new Set();
     rows.forEach((row) => {
       [row.nsPair, row.ewPair].forEach((pair) => {
-        const id = pair?.trim();
+        const id = travellerPairId(pair);
         if (!id) return;
         if (seen.has(id)) duplicates.add(id);
         seen.add(id);
@@ -828,12 +833,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
         const pct = top > 0 ? ((100 * mp) / top).toFixed(1) + "%" : "—";
         const bImp = items.length > 1 ? calcImps(s - datum) : 0;
 
-        if (row.nsPair?.trim()) {
-          const st = ensurePair(row.nsPair.trim());
+        const nsPair = travellerPairId(row.nsPair);
+        const ewPair = travellerPairId(row.ewPair);
+        if (nsPair) {
+          const st = ensurePair(nsPair);
           st.boards += 1; st.mp += mp; st.maxMp += top; st.butler += bImp;
         }
-        if (row.ewPair?.trim()) {
-          const st = ensurePair(row.ewPair.trim());
+        if (ewPair) {
+          const st = ensurePair(ewPair);
           st.boards += 1; st.mp += (top - mp); st.maxMp += top; st.butler -= bImp;
         }
 
