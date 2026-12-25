@@ -7,7 +7,7 @@ version="0.2.0"
 description="Duplicate & Rubber Bridge scorer, club traveller, hand evaluator and convention card for Omarchy"
 license={text="MIT"}
 authors=[{name="Brian Ward"}]
-requires-python=">=3.9"
+requires-python=">=3.10"
 [project.scripts]
 omarchy-bridge-tools="omarchy_bridge_tools.app:main"
 [tool.setuptools.packages.find]
