@@ -17,7 +17,9 @@ DOM = """
 const input = JSON.parse(require("node:fs").readFileSync(0, "utf-8"));
 const elements = new Map();
 const element = () => ({
-  value: "", textContent: "", children: [], events: {}, dataset: {},
+  value: "", text: "", children: [], events: {}, dataset: {},
+  get textContent() { return this.text; },
+  set textContent(value) { this.text = value; this.children.length = 0; },
   classList: { add() {}, remove() {}, toggle() {} },
   addEventListener(name, handler) { this.events[name] = handler; },
   append(...children) { this.children.push(...children); },
@@ -34,6 +36,7 @@ globalThis.document = {
 };
 globalThis.Option = function(label, value) { this.label = label; this.value = value; };
 globalThis.setTimeout = () => 0;
+const saved = (revision) => ({ ok: true, json: async () => ({ status: "ok", revision }) });
 """
 
 
@@ -135,7 +138,7 @@ console.log(JSON.stringify([travellerCsv(input), travellerCsv([])]));
 state = { boards: [{ board: 2 }], rubber: newRubber(), convention: { partnership: "We" }, extra: true };
 const previous = JSON.stringify(state);
 const requests = [];
-globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
+globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return saved(requests.length); };
 const fileInput = $("imp-file");
 const errors = [];
 const untouched = [];
@@ -147,7 +150,7 @@ for (const raw of input) {
 }
 fileInput.files = [{ text: async () => JSON.stringify({
   traveller: { "3": [{ ns: 100 }] }, rubber: { history: [] },
-  conventions: { notes: "Imported" }, future: "kept"
+  conventions: { notes: "Imported" }, future: "kept", revision: 100, expectedRevision: 100, baseRevision: 100
 }) }];
 await fileInput.events.change({ target: fileInput });
 console.log(JSON.stringify([untouched, errors, state, requests]));
@@ -159,13 +162,13 @@ console.log(JSON.stringify([untouched, errors, state, requests]));
         self.assertEqual(current["rubber"]["weGames"], 0)
         self.assertTrue(current["extra"])
         self.assertEqual(current["future"], "kept")
-        self.assertEqual(requests, [current])
+        self.assertEqual(requests, [{**current, "expectedRevision": 0}])
 
     def test_grouped_traveller_import_does_not_keep_deleted_results_in_backups(self):
         snapshots, exports, canonicalized = self.browser("""
 const snapshots = [];
 const exports = [];
-globalThis.fetch = async (_, request) => { snapshots.push(JSON.parse(request.body)); return { ok: true }; };
+globalThis.fetch = async (_, request) => { snapshots.push(JSON.parse(request.body)); return saved(snapshots.length); };
 globalThis.URL.createObjectURL = (blob) => { exports.push(blob); return "blob:demo"; };
 const oldElement = document.createElement;
 document.createElement = (tag) => ({ ...oldElement(tag), click() {} });
@@ -200,7 +203,7 @@ console.log(JSON.stringify([snapshots, await Promise.all(exports.map(async (blob
 const requests = [];
 globalThis.fetch = async (_, request) => {
   if (request) requests.push(JSON.parse(request.body));
-  return { ok: true, json: async () => ({ data: input }) };
+  return request ? saved(input.revision + 1) : { ok: true, json: async () => ({ data: input }) };
 };
 await init();
 const loaded = state.boards;
@@ -219,21 +222,149 @@ console.log(JSON.stringify([loaded, requests]));
         result = self.browser("""
 state = { boards: [] };
 const calls = [];
+dataRevision = 5;
 globalThis.fetch = (_, request) => new Promise((resolve) => calls.push({ resolve, body: JSON.parse(request.body) }));
 const first = saveData();
 state.boards.push({ board: 1 });
 const second = saveData("Second saved");
+state.boards.push({ board: 2 });
+const third = saveData("Third saved");
 await Promise.resolve();
 const before = calls.length;
 calls[0].resolve({ ok: false, json: async () => ({ error: "Disk unavailable" }) });
 await first;
 const error = [$("save-error").hidden, $("save-error").textContent];
 await Promise.resolve();
-calls[1].resolve({ ok: true });
+calls[1].resolve(saved(6));
 await second;
-console.log(JSON.stringify([before, calls.map((call) => call.body.boards), error, $("save-error").hidden, $("toast").textContent]));
+const secondResult = [$("save-error").hidden, $("toast").textContent];
+await Promise.resolve();
+calls[2].resolve(saved(7));
+await third;
+console.log(JSON.stringify([before, calls.map((call) => call.body.boards), error, ...secondResult,
+  calls.map((call) => call.body.expectedRevision), dataRevision, $("save-conflict").hidden]));
 """)
-        self.assertEqual(result, [1, [[], [{"board": 1}]], [False, "Could not save locally; changes are not saved: Disk unavailable"], True, "Second saved"])
+        self.assertEqual(result, [1, [[], [{"board": 1}], [{"board": 1}, {"board": 2}]],
+                                  [False, "Could not save locally; changes are not saved: Disk unavailable"],
+                                  True, "Second saved", [5, 5, 6], 7, True])
+
+    def test_conflict_preserves_and_exports_draft_then_reloads_latest(self):
+        result = self.browser("""
+const calls = [];
+let loadCount = 0;
+globalThis.fetch = async (_, request) => {
+  if (request) {
+    calls.push(JSON.parse(request.body));
+    if (calls.length === 1) {
+      return { status: 409, json: async () => ({ currentRevision: 1, message: "Newer session" }) };
+    }
+    return saved(2);
+  }
+  loadCount++;
+  if (loadCount === 2) throw new Error("Offline");
+  const latest = loadCount === 3;
+  return { ok: true, json: async () => ({
+    data: { revision: latest ? 1 : 0, boards: latest ? [{ board: 7 }] : [],
+      convention: { partnership: latest ? "Latest" : "Initial" } }
+  }) };
+};
+const exports = [];
+URL.createObjectURL = (blob) => { exports.push(blob); return "blob:demo"; };
+const oldElement = document.createElement;
+let filename;
+document.createElement = (tag) => ({ ...oldElement(tag), click() { filename = this.download; } });
+await init();
+const hiddenOnLoad = $("save-conflict").hidden;
+state.boards.push({ board: 2 });
+const stale = saveData();
+state.boards.push({ board: 3 });
+await saveData();
+await stale;
+const warning = [$("save-conflict").hidden, $("save-conflict-message").textContent, dataRevision];
+$("export-draft-btn").events.click();
+const draft = JSON.parse(await exports[0].text());
+await $("reload-latest-btn").events.click();
+const failedReload = [$("save-conflict").hidden, $("save-error").textContent, state.boards];
+await $("reload-latest-btn").events.click();
+const loaded = [state.boards, $("conv-grid").children[0].children[0].value,
+  $("save-conflict").hidden, $("save-error").hidden, dataRevision];
+await saveData();
+console.log(JSON.stringify({ hiddenOnLoad, warning, filename, draft, failedReload, loaded, calls, loadCount }));
+""")
+        self.assertTrue(result["hiddenOnLoad"])
+        self.assertFalse(result["warning"][0])
+        self.assertIn("Newer session", result["warning"][1])
+        self.assertEqual(result["warning"][2], 0)
+        self.assertEqual(result["filename"], "bridge-tools-draft.json")
+        self.assertEqual(result["draft"]["boards"], [{"board": 2}, {"board": 3}])
+        self.assertFalse(result["failedReload"][0])
+        self.assertIn("Offline", result["failedReload"][1])
+        self.assertEqual(result["failedReload"][2], result["draft"]["boards"])
+        self.assertEqual(result["loaded"], [[{"board": 7}], "Latest", True, True, 1])
+        self.assertEqual([call["expectedRevision"] for call in result["calls"]], [0, 1])
+        self.assertEqual(result["loadCount"], 3)
+
+    def test_reload_latest_keeps_edits_made_while_request_is_pending(self):
+        result = self.browser("""
+const calls = [];
+let finishReload;
+globalThis.fetch = (_, request) => {
+  if (!request) return new Promise((resolve) => { finishReload = resolve; });
+  calls.push(JSON.parse(request.body));
+  return calls.length === 1
+    ? { status: 409, json: async () => ({ currentRevision: 1, message: "Newer session" }) }
+    : saved(2);
+};
+$("s-board").value = "2";
+$("s-tricks").value = "10";
+await $("add-trav-btn").events.click();
+const reloading = $("reload-latest-btn").events.click();
+await Promise.resolve();
+$("s-board").value = "3";
+await $("add-trav-btn").events.click();
+finishReload({ ok: true, json: async () => ({ data: { revision: 1, boards: [{ board: 7 }] } }) });
+await reloading;
+const draft = state.boards.map(({ board }) => board);
+const warning = [$("save-conflict").hidden, $("save-error").textContent, dataRevision];
+await $("overwrite-btn").events.click();
+console.log(JSON.stringify({ draft, warning, calls, savedRevision: dataRevision }));
+""")
+        self.assertEqual(result["draft"], [2, 3])
+        self.assertFalse(result["warning"][0])
+        self.assertIn("Reload canceled", result["warning"][1])
+        self.assertEqual(result["warning"][2], 0)
+        self.assertEqual([call["expectedRevision"] for call in result["calls"]], [0, 1])
+        self.assertEqual([[row["board"] for row in call["boards"]] for call in result["calls"]], [[2], [2, 3]])
+        self.assertEqual(result["savedRevision"], 2)
+
+    def test_overwrite_remains_conditional_and_uses_current_draft(self):
+        calls, raced, succeeded, revision = self.browser("""
+const calls = [];
+dataRevision = 7;
+globalThis.fetch = async (_, request) => {
+  calls.push(JSON.parse(request.body));
+  if (calls.length < 3) {
+    return { status: 409, json: async () => ({ currentRevision: 7 + calls.length, message: "Newer session" }) };
+  }
+  return saved(calls.length + 7);
+};
+state.boards = [{ board: 1 }];
+await saveData();
+state.boards.push({ board: 2 });
+await $("overwrite-btn").events.click();
+const raced = [$("save-conflict").hidden, dataRevision];
+await saveData();
+await $("overwrite-btn").events.click();
+const succeeded = [$("save-conflict").hidden, dataRevision];
+await saveData();
+console.log(JSON.stringify([calls, raced, succeeded, dataRevision]));
+""")
+        self.assertEqual([call["expectedRevision"] for call in calls], [7, 8, 9, 10])
+        self.assertEqual([call["boards"] for call in calls],
+                         [[{"board": 1}]] + [[{"board": 1}, {"board": 2}]] * 3)
+        self.assertEqual(raced, [False, 7])
+        self.assertEqual(succeeded, [True, 10])
+        self.assertEqual(revision, 11)
 
     def test_rubber_honours_options_and_game_breaks(self):
         suit, notrump, lines, empty = self.browser("""
@@ -259,7 +390,7 @@ console.log(JSON.stringify([suit, $("r-hon").children, rubberBelowLines(input), 
 
     def test_rubber_contract_edits_preserve_explicit_honours_until_next_deal(self):
         result = self.browser("""
-globalThis.fetch = async () => ({ ok: true });
+globalThis.fetch = async () => saved(1);
 for (const [id, value] of Object.entries({side: "we", suit: "S", level: "2", tricks: "8", dbl: "0"})) {
   $("r-" + id).value = value;
 }
@@ -287,7 +418,7 @@ console.log(JSON.stringify([retained, reset, afterNT, state.rubber.history.map((
         boards, writes, message, blanks = self.browser("""
 state.boards = [{ board: 1, nsPair: "NS", ewPair: "EW", ns: 140 }];
 const requests = [];
-globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
+globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return saved(requests.length); };
 $("s-board").value = "1";
 $("s-tricks").value = "10";
 const add = $("add-trav-btn").events.click;
@@ -310,7 +441,7 @@ console.log(JSON.stringify([state.boards.map((b) => [b.nsPair, b.ewPair]), reque
     def test_literal_direction_pair_ids_rank_and_block_duplicates(self):
         pairs, displayed, ranked, requests, errors = self.browser("""
 const requests = [];
-globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return { ok: true }; };
+globalThis.fetch = async (_, request) => { requests.push(JSON.parse(request.body)); return saved(requests.length); };
 const add = $("add-trav-btn").events.click;
 $("s-board").value = "1";
 $("s-tricks").value = "10";
@@ -343,7 +474,7 @@ console.log(JSON.stringify([state.boards.map((row) => [row.nsPair, row.ewPair]),
 state.convention = { partnership: "Ward & Partner" };
 PRESETS = { System: { partnership: "Template", system: "Example" } };
 $("preset-select").value = "System";
-globalThis.fetch = async () => ({ ok: true });
+globalThis.fetch = async () => saved(1);
 await $("apply-preset-btn").events.click();
 const [input, print] = $("conv-grid").children[0].children;
 const original = input.value;

@@ -43,6 +43,21 @@ not stop an already-running server. Use Ctrl+C for a foreground server.
   the sections supplied in the backup; export your current session first if
   you want to keep a copy.
 
+## Saving with two tabs
+
+A save from an older tab is blocked if another tab saved after it loaded or
+last saved. The warning leaves your draft in the tab; until you resolve the
+conflict, ordinary saves do not change the saved session.
+
+- **Export draft** downloads the tab's current draft as a JSON backup without
+  changing either version.
+- **Reload latest** discards the tab's draft and loads the saved session.
+  Export the draft first to keep it. If you edit this tab while the reload
+  is in progress, it cancels the reload and keeps your draft.
+- **Overwrite anyway** explicitly replaces the entire saved session with this
+  tab's draft. If another tab saved again since the warning, the app warns
+  again instead of replacing that newer version.
+
 ## 3. Rubber Bridge Pad
 - Traditional We/They score sheet with above-the-line and below-the-line
   columns, game dividers, automatic vulnerability after Game 1, and automatic

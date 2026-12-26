@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 import os
@@ -153,6 +154,50 @@ class TestAppHttpAndCli(unittest.TestCase):
                 self.assertIn("system", data["convention"])
                 self.assertEqual(load_data(path), data)
 
+    def test_session_revisions_protect_stale_writes(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "data.json"
+                if legacy:
+                    path.write_text('{"boards":[{"board":7}]}', encoding="utf-8")
+                with running_server(path) as url:
+                    url += "/api/data"
+
+                    def post(**data):
+                        return json_response(url, data=json.dumps(data).encode(),
+                                             headers={"Content-Type": "application/json"})
+
+                    status, initial = json_response(url)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(initial["data"]["revision"], 0)
+                    self.assertEqual(initial["data"]["boards"], [{"board": 7}] if legacy else [])
+                    self.assertEqual(post(boards=[{"board": 1}], expectedRevision=0, revision=99),
+                                     (200, {"status": "ok", "revision": 1}))
+                    saved = path.read_bytes()
+                    for stale in (0, True, "1", 1.0, None):
+                        with self.subTest(expected=stale):
+                            status, conflict = post(boards=[{"board": 2}], expectedRevision=stale)
+                            self.assertEqual(status, 409)
+                            self.assertEqual(conflict["error"], "conflict")
+                            self.assertTrue(conflict["message"])
+                            self.assertEqual(conflict["currentRevision"], 1)
+                            self.assertEqual(path.read_bytes(), saved)
+                    status, latest = json_response(url)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(latest["data"]["boards"], [{"board": 1}])
+                    self.assertEqual(post(boards=[{"board": 2}], expectedRevision=latest["data"]["revision"]),
+                                     (200, {"status": "ok", "revision": 2}))
+                    self.assertEqual(post(boards=[], baseRevision=1)[0], 409)
+                    self.assertEqual(post(boards=[], baseRevision=2),
+                                     (200, {"status": "ok", "revision": 3}))
+                    self.assertEqual(post(boards=[]), (200, {"status": "ok", "revision": 4}))
+                    persisted = json.loads(path.read_bytes())
+                    self.assertEqual(persisted["revision"], 4)
+                    self.assertEqual(persisted["boards"], [])
+                    self.assertNotIn("expectedRevision", json.loads(saved))
+                    self.assertNotIn("expectedRevision", persisted)
+                    self.assertNotIn("baseRevision", persisted)
+
     def test_invalid_post_returns_json_error_without_changing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data.json"
@@ -213,6 +258,42 @@ class TestAppHttpAndCli(unittest.TestCase):
             with patch.object(Path, "read_text", checked_read), patch.object(app, "_replace_data_file", checked_replace):
                 save_data_atomic({}, path)
                 self.assertEqual(load_data(path)["boards"], [])
+
+    def test_save_waits_for_another_process_and_rechecks_revision(self):
+        writer = """
+import sys
+from pathlib import Path
+from omarchy_bridge_tools.app import SaveConflict, save_data_atomic
+
+print("ready", flush=True)
+try:
+    save_data_atomic({"boards": [{"board": 2}], "expectedRevision": 0}, Path(sys.argv[1]))
+except SaveConflict as exc:
+    print(f"conflict at revision {exc.current_revision}")
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.json"
+            lock_path = path.with_name(path.name + ".lock")
+            with lock_path.open("a") as lock_file:
+                fcntl.flock(lock_file, fcntl.LOCK_EX)
+                with subprocess.Popen(
+                    [sys.executable, "-c", writer, str(path)],
+                    env={**os.environ, "PYTHONPATH": "src"},
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                ) as process:
+                    try:
+                        self.assertEqual(process.stdout.readline().strip(), "ready")
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            process.wait(timeout=0.2)
+                        self.assertFalse(path.exists())
+                        original = '{"revision":1,"boards":[{"board":1}]}'
+                        path.write_text(original, encoding="utf-8")
+                    finally:
+                        fcntl.flock(lock_file, fcntl.LOCK_UN)
+                    stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 0, stderr)
+            self.assertEqual(stdout.strip(), "conflict at revision 1")
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_cli_invalid_input_exits_without_traceback(self):
         for args, message in [
